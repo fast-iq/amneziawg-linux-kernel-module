@@ -1,0 +1,44 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+env:
+  UPSTREAM: https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git
+  UPSTREAM_BRANCH: master
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: merge upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config user.name "fast-iq-bot[bot]"
+          git config user.email "10955153+fast-iq@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM"
+          git fetch upstream "$UPSTREAM_BRANCH"
+          if git merge-base --is-ancestor upstream/"$UPSTREAM_BRANCH" HEAD; then
+            echo "Already up to date with upstream."
+            exit 0
+          fi
+          if ! git merge --no-edit upstream/"$UPSTREAM_BRANCH"; then
+            git merge --abort
+            gh issue create \
+              --title "upstream sync conflict: ${{ github.run_id }}" \
+              --body "Automatic merge of \`$UPSTREAM_BRANCH\` from $UPSTREAM failed due to conflicts; merge manually." \
+              --label bug || true
+            exit 1
+          fi
+          git push origin HEAD:"$UPSTREAM_BRANCH"

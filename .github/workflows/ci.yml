@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  # Compile the module against real kernel header trees on multiple kernels.
+  # Container-based legs compile the module only (nothing is loaded), so a
+  # headers tree of a kernel different from the runner's is fine.
+  build:
+    name: compile (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu 24.04 / host kernel
+            runs-on: ubuntu-24.04
+            container_json: "null"
+            setup: sudo apt-get update && sudo apt-get install -y "linux-headers-$(uname -r)"
+            kernel: $(uname -r)
+          - name: debian 13 trixie / kernel-headers
+            runs-on: ubuntu-24.04
+            container_json: '{"image":"debian:trixie"}'
+            setup: apt-get update && apt-get install -y build-essential dkms linux-headers-amd64
+            kernel: $(ls /lib/modules | head -n1)
+          - name: ubuntu 22.04 jammy / kernel-headers
+            runs-on: ubuntu-24.04
+            container_json: '{"image":"ubuntu:jammy"}'
+            setup: apt-get update && apt-get install -y build-essential dkms linux-headers-generic
+            kernel: $(ls /lib/modules | head -n1)
+    runs-on: ${{ matrix['runs-on'] }}
+    container: ${{ fromJSON(matrix.container_json) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install kernel headers
+        run: ${{ matrix.setup }}
+
+      - name: compile module
+        run: |
+          set -eu
+          KERNEL_RELEASE="${{ matrix.kernel }}"
+          echo "building against $KERNEL_RELEASE"
+          make -C src KERNELRELEASE="$KERNEL_RELEASE"
+          find src -name 'amneziawg.ko' | grep .
+
+  deb-package:
+    name: dpkg-buildpackage (dkms deb)
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: deps
+        run: sudo apt-get update && sudo apt-get install -y debhelper dkms dpkg-dev
+
+      - name: build package
+        run: dpkg-buildpackage -us -uc -b
+
+      - name: check artifact
+        run: ls -l ../amneziawg-dkms_*.deb

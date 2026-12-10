@@ -1,0 +1,36 @@
+name: Release DKMS package
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  deb:
+    name: build amneziawg-dkms .deb
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: deps
+        run: sudo apt-get update && sudo apt-get install -y debhelper dkms dpkg-dev
+
+      - name: build package
+        run: dpkg-buildpackage -us -uc -b
+
+      - name: collect artifacts
+        run: |
+          set -eu
+          mkdir -p artifacts
+          mv ../amneziawg-dkms_*.deb artifacts/
+          git archive --format=tar.gz -o "artifacts/amneziawg-src-${GITHUB_REF_NAME}.tar.gz" HEAD
+
+      - name: checksums
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
